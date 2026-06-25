@@ -168,6 +168,17 @@ func (r *OpenClawInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		}
 	}
 
+	// Idle auto-suspend (operator-owned scale-to-zero). Activity is reported by the
+	// Mission Control gateway broker as the openclaw.rocks/last-active annotation; the
+	// idle decision and the suspend action live here, not in the UI. Flipping
+	// spec.suspended=true requeues and the next reconcile drives scale-to-zero via the
+	// suspended path.
+	if suspended, err := r.maybeIdleSuspend(ctx, instance); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		return ctrl.Result{Requeue: true}, nil
+	}
+
 	// Snapshot status before mutations so we can skip no-op status updates
 	savedStatus := instance.Status.DeepCopy()
 
