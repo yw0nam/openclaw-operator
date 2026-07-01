@@ -1,0 +1,51 @@
+# Public exposure for the waker via traefik with cert-manager-issued TLS.
+# TLS is REQUIRED: local Mission Control sends the per-tenant gateway token in
+# the request body, so the endpoint must never be reachable over plaintext.
+#
+# The host, TLS secret and cert-manager issuer below are placeholders -- set
+# them to real values (or override via the Helm chart) before applying.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: waker-ratelimit
+  namespace: system
+  labels:
+    app.kubernetes.io/name: openclaw-operator
+    app.kubernetes.io/component: waker
+spec:
+  rateLimit:
+    average: 10
+    burst: 20
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: waker
+  namespace: system
+  labels:
+    app.kubernetes.io/name: openclaw-operator
+    app.kubernetes.io/component: waker
+  annotations:
+    # Serve only on the TLS entrypoint.
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    # Apply the rate-limit middleware (<namespace>-<name>@kubernetescrd).
+    traefik.ingress.kubernetes.io/router.middlewares: openclaw-operator-system-waker-ratelimit@kubernetescrd
+    # cert-manager issues and renews the TLS certificate for the host below.
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - waker.example.com
+      secretName: waker-tls
+  rules:
+    - host: waker.example.com
+      http:
+        paths:
+          - path: /wake
+            pathType: Prefix
+            backend:
+              service:
+                name: waker
+                port:
+                  number: 8080

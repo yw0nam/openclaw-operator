@@ -1,0 +1,59 @@
+{{- if and .Values.waker.enabled .Values.waker.ingress.enabled }}
+{{- $wakerName := printf "%s-waker" (include "openclaw-operator.fullname" .) -}}
+{{- if not .Values.waker.ingress.host }}
+{{- fail "waker.ingress.host is required when waker.ingress.enabled is true" }}
+{{- end }}
+{{- $tls := .Values.waker.ingress.tls -}}
+{{- $tlsSecret := default (printf "%s-tls" $wakerName) $tls.secretName -}}
+{{- if .Values.waker.ingress.rateLimit.enabled }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $wakerName }}-ratelimit
+  labels:
+    {{- include "openclaw-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+spec:
+  rateLimit:
+    average: {{ .Values.waker.ingress.rateLimit.average }}
+    burst: {{ .Values.waker.ingress.rateLimit.burst }}
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $wakerName }}
+  labels:
+    {{- include "openclaw-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: {{ .Values.waker.ingress.entrypoints }}
+    {{- if .Values.waker.ingress.rateLimit.enabled }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-{{ $wakerName }}-ratelimit@kubernetescrd
+    {{- end }}
+    {{- if $tls.certManager.clusterIssuer }}
+    cert-manager.io/cluster-issuer: {{ $tls.certManager.clusterIssuer }}
+    {{- end }}
+    {{- with .Values.waker.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.waker.ingress.className }}
+  {{- if $tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.waker.ingress.host | quote }}
+      secretName: {{ $tlsSecret }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.waker.ingress.host | quote }}
+      http:
+        paths:
+          - path: /wake
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $wakerName }}
+                port:
+                  number: {{ .Values.waker.service.wakePort }}
+{{- end }}

@@ -1,0 +1,40 @@
+{{- if and .Values.waker.enabled .Values.waker.rbac.create }}
+{{- $wakerName := printf "%s-waker" (include "openclaw-operator.fullname" .) -}}
+{{- $saName := default $wakerName .Values.waker.serviceAccount.name -}}
+# Minimal ClusterRole for the waker. Deliberately kept separate from the manager
+# RBAC helpers (openclaw-operator.managerRules / clusterScopedRules) so
+# hack/check-helm-rbac-sync.sh -- which parses only those manager helpers --
+# never mistakes these waker permissions for operator permissions. Grants ONLY:
+#   - secrets: get           (read the per-tenant gateway-token Secret)
+#   - openclawinstances: get,list,patch (find by slug, clear spec.suspended)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $wakerName }}-role
+  labels:
+    {{- include "openclaw-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+  - apiGroups: ["openclaw.rocks"]
+    resources: ["openclawinstances"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $wakerName }}-rolebinding
+  labels:
+    {{- include "openclaw-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $wakerName }}-role
+subjects:
+  - kind: ServiceAccount
+    name: {{ $saName }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

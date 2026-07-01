@@ -1,0 +1,50 @@
+{{- if and .Values.waker.enabled .Values.waker.networkPolicy.enabled }}
+{{- $wakerName := printf "%s-waker" (include "openclaw-operator.fullname" .) -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $wakerName }}
+  labels:
+    {{- include "openclaw-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openclaw-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: waker
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Public /wake traffic arrives only via the traefik ingress controller.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.waker.networkPolicy.traefikNamespace }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.waker.service.wakePort }}
+    # In-namespace Prometheus scraping of /metrics and /healthz.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.waker.service.metricsPort }}
+  egress:
+    # DNS resolution.
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Kubernetes API server (443, and 6443 for K3s-style DNAT clusters).
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+{{- end }}
