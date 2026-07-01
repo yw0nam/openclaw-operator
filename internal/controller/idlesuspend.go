@@ -31,8 +31,9 @@ import (
 // LastActiveAnnotation carries the unix-seconds timestamp of the last brokered
 // user interaction. It is stamped by the Mission Control gateway broker on every
 // browser->pod frame (Mission Control reports activity; the operator owns the
-// idle decision). An instance that has never been brokered has no annotation and
-// is never swept.
+// idle decision). For a running instance that has never been brokered the
+// operator seeds it (now) on reconcile so the idle clock starts; otherwise a
+// never-opened pod would run forever.
 const LastActiveAnnotation = "openclaw.rocks/last-active"
 
 // idleSuspendAfter returns the configured idle window, or 0 (disabled) when the
@@ -66,14 +67,40 @@ func shouldIdleSuspend(annotations map[string]string, window time.Duration, now 
 	return now.Sub(time.Unix(sec, 0)) >= window
 }
 
+// shouldSeedLastActive reports whether a running instance needs its idle clock
+// started: idle-suspend is enabled but the last-active annotation is absent. A
+// never-brokered instance has no annotation, which shouldIdleSuspend treats as
+// "leave alone" forever; seeding it (now) lets the sweep fire one window later.
+// Pure so it is unit-testable without a cluster.
+func shouldSeedLastActive(annotations map[string]string, window time.Duration) bool {
+	return window > 0 && annotations[LastActiveAnnotation] == ""
+}
+
 // maybeIdleSuspend flips spec.suspended=true when a running instance has been
 // idle past the configured window. Returns true if it patched the instance, in
 // which case the caller should requeue (the next reconcile drives scale-to-zero
 // through the existing suspended path). Disabled and already-suspended instances
-// are no-ops.
+// are no-ops. A running instance with no last-active annotation gets its idle
+// clock seeded (now) first, so a never-brokered pod is still swept eventually.
 func (r *OpenClawInstanceReconciler) maybeIdleSuspend(ctx context.Context, instance *openclawv1alpha1.OpenClawInstance) (bool, error) {
 	window := idleSuspendAfter()
-	if instance.Spec.Suspended || !shouldIdleSuspend(instance.Annotations, window, time.Now()) {
+	if instance.Spec.Suspended {
+		return false, nil
+	}
+	now := time.Now()
+	if shouldSeedLastActive(instance.Annotations, window) {
+		if instance.Annotations == nil {
+			instance.Annotations = map[string]string{}
+		}
+		instance.Annotations[LastActiveAnnotation] = strconv.FormatInt(now.Unix(), 10)
+		// reconcile-guard:allow - seeds the idle clock on the CR itself (metadata),
+		// fires at most once (only when the annotation is absent).
+		if err := r.Update(ctx, instance); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	if !shouldIdleSuspend(instance.Annotations, window, now) {
 		return false, nil
 	}
 	log.FromContext(ctx).Info("Idle window exceeded, suspending instance", "window", window.String())

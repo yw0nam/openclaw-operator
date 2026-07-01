@@ -50,6 +50,27 @@ func TestShouldIdleSuspend(t *testing.T) {
 	}
 }
 
+func TestShouldSeedLastActive(t *testing.T) {
+	cases := []struct {
+		name        string
+		annotations map[string]string
+		window      time.Duration
+		want        bool
+	}{
+		{"missing annotation, enabled", map[string]string{}, time.Hour, true},
+		{"nil annotations, enabled", nil, time.Hour, true},
+		{"present annotation", map[string]string{LastActiveAnnotation: "123"}, time.Hour, false},
+		{"missing but disabled", map[string]string{}, 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldSeedLastActive(tc.annotations, tc.window); got != tc.want {
+				t.Errorf("shouldSeedLastActive = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIdleSuspendAfter(t *testing.T) {
 	cases := map[string]time.Duration{
 		"":     0,
