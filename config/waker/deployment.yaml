@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: waker
+  namespace: system
+  labels:
+    app.kubernetes.io/name: openclaw-operator
+    app.kubernetes.io/component: waker
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openclaw-operator
+      app.kubernetes.io/component: waker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openclaw-operator
+        app.kubernetes.io/component: waker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: waker
+          image: waker:latest
+          args:
+            - --wake-bind-address=:8080
+            - --health-bind-address=:8081
+          ports:
+            - name: wake
+              containerPort: 8080
+              protocol: TCP
+            - name: health
+              containerPort: 8081
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 200m
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+      serviceAccountName: waker
+      terminationGracePeriodSeconds: 10

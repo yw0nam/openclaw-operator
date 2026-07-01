@@ -1,0 +1,56 @@
+# NetworkPolicy for the waker. Ingress is limited to the traefik namespace
+# (public traffic arrives only via the Ingress) plus in-namespace scraping of
+# /metrics; egress is limited to DNS and the Kubernetes API server, mirroring the
+# per-instance policy in internal/resources/networkpolicy.go.
+#
+# NOTE: the traefik namespace label below (kubernetes.io/metadata.name: traefik)
+# is cluster-specific -- adjust it to wherever the traefik controller runs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: waker
+  namespace: system
+  labels:
+    app.kubernetes.io/name: openclaw-operator
+    app.kubernetes.io/component: waker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: openclaw-operator
+      app.kubernetes.io/component: waker
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Public /wake traffic from the traefik ingress controller.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
+    # In-namespace Prometheus scraping of /metrics and /healthz.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openclaw-operator-system
+      ports:
+        - protocol: TCP
+          port: 8081
+  egress:
+    # DNS resolution.
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Kubernetes API server. Port 6443 covers clusters (e.g. K3s) where the API
+    # server listens on a non-standard port behind a 443 DNAT.
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443

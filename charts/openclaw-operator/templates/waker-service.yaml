@@ -1,0 +1,28 @@
+{{- if .Values.waker.enabled }}
+{{- $wakerName := printf "%s-waker" (include "openclaw-operator.fullname" .) -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $wakerName }}
+  labels:
+    {{- include "openclaw-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+  {{- with .Values.waker.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.waker.service.type }}
+  selector:
+    {{- include "openclaw-operator.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+  ports:
+    - name: http
+      port: {{ .Values.waker.service.wakePort }}
+      targetPort: wake
+      protocol: TCP
+    - name: metrics
+      port: {{ .Values.waker.service.metricsPort }}
+      targetPort: health
+      protocol: TCP
+{{- end }}

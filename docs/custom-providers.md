@@ -113,7 +113,8 @@ spec:
 
 ## vLLM via OpenAI-Compatible API
 
-[vLLM](https://docs.vllm.ai/) exposes an OpenAI-compatible API. Configure it the same way as Ollama:
+[vLLM](https://docs.vllm.ai/) exposes an OpenAI-compatible API. For a standard (non-reasoning)
+model, the env-only approach works the same way as Ollama:
 
 ```yaml
 apiVersion: openclaw.rocks/v1alpha1
@@ -142,6 +143,58 @@ spec:
             - protocol: TCP
               port: 8000
 ```
+
+### Reasoning models need an explicit provider declaration
+
+The env-only form above is **not enough for a reasoning model** (e.g. GPT-OSS). Without a model
+entry that declares `reasoning: true` and a sufficient `maxTokens`, the model's output lands in the
+`reasoning` channel with an empty `content`, so the agent appears to produce no reply. Declare the
+provider and model explicitly in `spec.config.raw.models.providers` instead:
+
+```yaml
+apiVersion: openclaw.rocks/v1alpha1
+kind: OpenClawInstance
+metadata:
+  name: vllm-reasoning
+spec:
+  config:
+    raw:
+      agents:
+        defaults:
+          model: { primary: "vllm/GPT-OSS-120B" }   # <provider>/<model id>
+      models:
+        providers:
+          vllm:
+            baseUrl: "http://vllm.inference.svc:8000/v1"
+            apiKey: "dummy"           # vLLM ignores it, but the field is required
+            api: "openai-completions"
+            models:
+              - id: "GPT-OSS-120B"
+                name: "GPT-OSS-120B"
+                reasoning: true        # required, or output stays in `reasoning` with empty content
+                input: ["text"]
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+                contextWindow: 262144
+                maxTokens: 8192        # leave headroom so the reply is not truncated
+
+  security:
+    networkPolicy:
+      enabled: true
+      additionalEgress:
+        - to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: inference
+              podSelector:
+                matchLabels:
+                  app: vllm
+          ports:
+            - protocol: TCP
+              port: 8000
+```
+
+The operator passes `spec.config.raw` through to the pod untouched (it only enriches `gateway.*`),
+so the provider and model configuration above reach the runtime exactly as written.
 
 ## NetworkPolicy Considerations
 
