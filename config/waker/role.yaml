@@ -1,0 +1,30 @@
+# Minimal ClusterRole for the waker. It is intentionally NOT part of the
+# operator manager-role (config/rbac/role.yaml) so the internet-facing waker
+# holds the smallest possible privilege:
+#   - read the per-tenant gateway-token Secret (get only)
+#   - find an instance by slug across namespaces (list) and clear
+#     spec.suspended + stamp the last-active annotation (patch); get is included
+#     for completeness.
+# NOTHING else. Do not add verbs or resources here without a matching code path.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: openclaw-operator
+    app.kubernetes.io/component: waker
+  name: waker-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+- apiGroups:
+  - openclaw.rocks
+  resources:
+  - openclawinstances
+  verbs:
+  - get
+  - list
+  - patch

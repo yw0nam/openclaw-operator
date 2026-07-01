@@ -147,6 +147,78 @@ webhook:
 networkPolicy:
   enabled: true
 
+# Waker service: a standalone, minimal-RBAC HTTP endpoint that scales suspended
+# OpenClawInstances back up on a valid per-tenant gateway token. It runs as its
+# own Deployment (separate from the operator manager) with its own image and
+# ClusterRole. Opt-in: disabled by default.
+waker:
+  enabled: false
+  replicaCount: 1
+  image:
+    repository: ghcr.io/paperclipinc/openclaw-waker
+    pullPolicy: IfNotPresent
+    tag: ""  # Defaults to chart appVersion (v-prefixed)
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+  rbac:
+    create: true
+  service:
+    type: ClusterIP
+    wakePort: 8080     # public /wake endpoint
+    metricsPort: 8081  # internal /healthz and /metrics
+    annotations: {}
+  # Per-request timeout applied to each Kubernetes API call (Go duration).
+  requestTimeout: 10s
+  # Maximum accepted /wake request body size in bytes.
+  maxBodyBytes: 4096
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 65532
+  resources:
+    limits:
+      cpu: 200m
+      memory: 128Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  networkPolicy:
+    enabled: true
+    # Namespace where the traefik ingress controller runs; the waker only
+    # accepts /wake traffic from this namespace.
+    traefikNamespace: traefik
+  # Public exposure via traefik with cert-manager TLS. TLS is REQUIRED because
+  # the per-tenant token is sent in the request body. Disabled by default; set
+  # ingress.host and a cert-manager issuer before enabling.
+  ingress:
+    enabled: false
+    className: traefik
+    host: ""
+    entrypoints: websecure
+    annotations: {}
+    rateLimit:
+      enabled: true
+      average: 10
+      burst: 20
+    tls:
+      enabled: true
+      secretName: ""  # Defaults to <fullname>-waker-tls
+      certManager:
+        clusterIssuer: ""  # e.g. letsencrypt-prod
+
 # CRD installation
 crds:
   install: true

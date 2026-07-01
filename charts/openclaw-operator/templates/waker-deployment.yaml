@@ -1,0 +1,74 @@
+{{- if .Values.waker.enabled }}
+{{- $wakerName := printf "%s-waker" (include "openclaw-operator.fullname" .) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $wakerName }}
+  labels:
+    {{- include "openclaw-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waker
+spec:
+  replicas: {{ .Values.waker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "openclaw-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: waker
+  template:
+    metadata:
+      labels:
+        {{- include "openclaw-operator.labels" . | nindent 8 }}
+        app.kubernetes.io/component: waker
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ default $wakerName .Values.waker.serviceAccount.name }}
+      securityContext:
+        {{- toYaml .Values.waker.podSecurityContext | nindent 8 }}
+      containers:
+        - name: waker
+          image: "{{ .Values.waker.image.repository }}:{{ .Values.waker.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
+          imagePullPolicy: {{ .Values.waker.image.pullPolicy }}
+          args:
+            - --wake-bind-address=:{{ .Values.waker.service.wakePort }}
+            - --health-bind-address=:{{ .Values.waker.service.metricsPort }}
+            - --request-timeout={{ .Values.waker.requestTimeout }}
+            - --max-body-bytes={{ .Values.waker.maxBodyBytes }}
+          securityContext:
+            {{- toYaml .Values.waker.securityContext | nindent 12 }}
+          ports:
+            - name: wake
+              containerPort: {{ .Values.waker.service.wakePort }}
+              protocol: TCP
+            - name: health
+              containerPort: {{ .Values.waker.service.metricsPort }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.waker.resources | nindent 12 }}
+      {{- with .Values.waker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.waker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.waker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 10
+{{- end }}

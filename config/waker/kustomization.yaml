@@ -1,0 +1,26 @@
+# Standalone kustomize base for the waker service. It is deliberately NOT wired
+# into config/default (the operator manager) so the waker deploys and holds RBAC
+# independently. Apply with:
+#
+#   kustomize build config/waker | kubectl apply -f -
+#
+# The image is overridable:
+#   kustomize edit set image waker=ghcr.io/paperclipinc/openclaw-waker:vX.Y.Z
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: openclaw-operator-system
+
+resources:
+  - serviceaccount.yaml
+  - role.yaml
+  - role_binding.yaml
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+  - ingress.yaml
+
+images:
+  - name: waker
+    newName: ghcr.io/paperclipinc/openclaw-waker
+    newTag: latest

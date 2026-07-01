@@ -64,28 +64,31 @@ jobs:
         run: |
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
           echo "name=${{ env.REGISTRY }}/${OWNER}/openclaw-operator" >> $GITHUB_OUTPUT
+          echo "waker_name=${{ env.REGISTRY }}/${OWNER}/openclaw-waker" >> $GITHUB_OUTPUT
 
       - name: Sign container images
         run: |
-          IMAGE="${{ steps.docker-image.outputs.name }}"
           # Extract major.minor matching goreleaser's {{ .Major }}.{{ .Minor }}
           VERSION="${{ github.ref_name }}"
           VERSION="${VERSION#v}"
           MAJOR=$(echo "$VERSION" | cut -d. -f1)
           MINOR=$(echo "$VERSION" | cut -d. -f2)
           TAGS=("latest" "${{ github.ref_name }}" "${MAJOR}.${MINOR}")
+          IMAGES=("${{ steps.docker-image.outputs.name }}" "${{ steps.docker-image.outputs.waker_name }}")
 
-          for tag in "${TAGS[@]}"; do
-            echo "Signing ${IMAGE}:${tag}..."
-            DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${tag}" --format '{{json .Manifest}}' | jq -r '.digest')
-            if [ -n "$DIGEST" ] && [ "$DIGEST" != "null" ]; then
-              cosign sign --yes "${IMAGE}:${tag}@${DIGEST}"
-            else
-              echo "Warning: could not resolve digest for ${IMAGE}:${tag}, skipping"
-            fi
+          for IMAGE in "${IMAGES[@]}"; do
+            for tag in "${TAGS[@]}"; do
+              echo "Signing ${IMAGE}:${tag}..."
+              DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${tag}" --format '{{json .Manifest}}' | jq -r '.digest')
+              if [ -n "$DIGEST" ] && [ "$DIGEST" != "null" ]; then
+                cosign sign --yes "${IMAGE}:${tag}@${DIGEST}"
+              else
+                echo "Warning: could not resolve digest for ${IMAGE}:${tag}, skipping"
+              fi
+            done
           done
 
-      - name: Generate SBOM
+      - name: Generate SBOM (operator)
         uses: anchore/sbom-action@v0
         with:
           image: ${{ steps.docker-image.outputs.name }}:${{ github.ref_name }}
@@ -93,17 +96,29 @@ jobs:
           output-file: sbom.spdx.json
           upload-release-assets: false
 
-      - name: Attest SBOM
-        run: |
-          IMAGE="${{ steps.docker-image.outputs.name }}"
-          DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${{ github.ref_name }}" --format '{{json .Manifest}}' | jq -r '.digest')
-          cosign attest --yes --predicate sbom.spdx.json --type spdxjson \
-            "${IMAGE}@${DIGEST}"
+      - name: Generate SBOM (waker)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.docker-image.outputs.waker_name }}:${{ github.ref_name }}
+          format: spdx-json
+          output-file: sbom.waker.spdx.json
+          upload-release-assets: false
 
-      - name: Upload SBOM to release
+      - name: Attest SBOMs
+        run: |
+          OPERATOR="${{ steps.docker-image.outputs.name }}"
+          WAKER="${{ steps.docker-image.outputs.waker_name }}"
+          OPERATOR_DIGEST=$(docker buildx imagetools inspect "${OPERATOR}:${{ github.ref_name }}" --format '{{json .Manifest}}' | jq -r '.digest')
+          cosign attest --yes --predicate sbom.spdx.json --type spdxjson \
+            "${OPERATOR}@${OPERATOR_DIGEST}"
+          WAKER_DIGEST=$(docker buildx imagetools inspect "${WAKER}:${{ github.ref_name }}" --format '{{json .Manifest}}' | jq -r '.digest')
+          cosign attest --yes --predicate sbom.waker.spdx.json --type spdxjson \
+            "${WAKER}@${WAKER_DIGEST}"
+
+      - name: Upload SBOMs to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" sbom.spdx.json --clobber
+        run: gh release upload "${{ github.ref_name }}" sbom.spdx.json sbom.waker.spdx.json --clobber
 
       - name: Publish release
         env:
